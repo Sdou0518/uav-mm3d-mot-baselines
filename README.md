@@ -159,6 +159,36 @@ done
 - 参考 `exps/example/mot/yolox_x_mix_det.py` 做独立配置副本。确认 `num_classes=1`、两处 `data_dir`、`name`、`train_ann`、`val_ann`。ByteTrack 示例写有 `val_ann="test.json"`，需在副本中明确指定验证集，检查实际读到 **127 段**。不可用测试集挑权重。
 - BoT-SORT* 与 BoostTrack++* 还需要每路的 ReID 模型。只从训练段裁剪目标，保留身份，参考 `fast_reid/configs/MOT17/sbs_S50.yml`。BoostTrack 的 `tracker/embedding.py` 只预设了部分数据集路径，应从外部接入本路训练的权重。若特征提取未生效，不能把该次结果标星。
 
+<details>
+<summary><strong>数据能被读到吗？点开核对 JSON、ReID 裁剪图和两路缓存</strong></summary>
+
+**先选对工作目录。** 使用各项目配套的 YOLOX-X 时，按下表在独立环境中执行。检测配置示例需要复制到工作目录后再改数据路径与类别数。
+
+| 方法 | 命令起始目录 | 检测训练入口 | 检测配置示例 |
+|---|---|---|---|
+| ByteTrack | `ByteTrack/` | `tools/train.py` | `exps/example/mot/yolox_x_mix_det.py` |
+| OC-SORT | `OC-SORT/` | `tools/train.py` | `exps/example/mot/yolox_x_mix_det.py` |
+| BoT-SORT* | `BoT-SORT/` | `yolox/train.py` | `yolox/exps/example/mot/yolox_x_mix_det.py` |
+| BoostTrack++* | `BoostTrack/external/YOLOX/` | `tools/train.py` | `exps/default/yolox_x.py` |
+
+BoT-SORT 的示例会把 `train.json` 用于验证，须改为验证集。BoostTrack++ 的 YOLOX 默认使用 80 类和 COCO 的 `train2017`、`val2017` 目录，配置副本中设置单类并同步调整索引与路径。不要覆盖源码目录的文件。
+
+**检测标注。** 每个 COCO JSON 顶层应有 `images`、`annotations`、`videos`、`categories`，可另附 `info`。单类写成 `"categories": [{"id": 1, "name": "UAV"}]`。视频表的 `id` 对应图片的 `video_id`，图片的 `id` 对应标注的 `image_id`。`mot.py` 按 `data_dir / name / file_name` 找图片。先检查一张图能否打开、框能否落在无人机上，再跑一批。训练集每路应能索引 233,809 张图。
+
+**外观训练。** BoT-SORT 在根目录、BoostTrack++ 在 `BoostTrack/external/` 下，均有 `fast_reid/tools/train_net.py` 和 `fast_reid/fastreid/data/datasets/mot17.py`。若使用这个加载器，把 `FASTREID_DATASETS` 指到该路独立的裁剪图根目录。它只搜索小写 `.bmp`，并从文件名解析身份和相机号。示例如下。
+
+```text
+$FASTREID_DATASETS/MOT17-ReID/bounding_box_train/0000001_MOT17-01-FRCNN_0000001_acc_data.bmp
+```
+
+第一个数字是由 `(sequence_id, ID)` 映射得到的全局正整数，`01` 是相机号，末尾数字区分帧。同一身份的不同帧必须共用第一个数字。这里借用原加载器的命名格式，只放 UAV-MM3D 训练段裁剪图。配置副本需保留 `_BASE_` 引用关系，核查实际读取的身份数和裁剪图数量。
+
+原版 FastReID 的跨相机检索会剔除同身份、同相机的配对。若没有可用的跨相机验证对，请在外部入口继承 `DefaultTrainer`，让 `test` 调用本路验证跟踪，或返回空字典并在外部验证保存的权重。不要虚构第二台相机，也不要直接清空 `DATASETS.TESTS`，该版本的保存钩子会访问其首项。
+
+**在线跟踪。** BoT-SORT 的 `tools/track.py` 默认从文件读相机运动。缺少对应序列的运动文件时，可在外部调用中选 `cmc_method="sparseOptFlow"`，记录实际选择。BoostTrack++ 的 `tag` 格式为 `视频名:帧号`，例如 `rgb_val_MM3D_0060:1`，构造跟踪器时的 `video_name` 取冒号前的部分。切换模态、权重或检测设置时换独立缓存目录，避免误读上一组特征和运动估计。
+
+</details>
+
 **逐帧关联。** 原仓库的命令行会假定特定的基准目录。外部入口可调用下表的类，避免将数据伪装成 MOT17。输入统一为每帧 `N×5` 的 `[x1,y1,x2,y2,score]`。YOLOX 分数为目标置信度乘类别置信度。先撤销缩放及填充，回到原图像素。保留低分候选，无检测也传 `(0,5)` 的空数组。每段、每路都重新创建跟踪器。
 
 | 入口 | 使用原图坐标时的调用 | 输出 |
@@ -176,11 +206,13 @@ done
 以下变量表示实际文件路径和训练资源。示例不包含数据转换。逐个运行，缺少配置时先停下检查。GPU 数量、总 batch 和权重路径在启动前确定。
 
 ```bash
-# 在 ByteTrack/ 或 OC-SORT/ 下执行，EXP 指向已检查过的单路实验配置
+# 在上表所列目录执行，BoT-SORT 将 tools/train.py 换为 yolox/train.py
+# EXP 指向已检查过的单路实验配置
 python3 tools/train.py -f "${EXP:?}" -d "${GPUS:?}" -b "${BATCH:?}" \
   -c "${COCO_INIT:?}" --fp16
 
-# 在 BoT-SORT/ 下执行，REID_CFG 对应已准备的单路身份裁剪与配置
+# 在 BoT-SORT/ 下执行。仅在原入口已能正确加载单路数据并执行验证时使用
+# 若使用自定义 Trainer，请改用对应外部入口。REID_CFG 指向单路配置副本
 python3 fast_reid/tools/train_net.py --config-file "${REID_CFG:?}" MODEL.DEVICE cuda:0
 ```
 
@@ -202,7 +234,8 @@ python3 fast_reid/tools/train_net.py --config-file "${REID_CFG:?}" MODEL.DEVICE 
 
 - 种子 42，FP32。每路每轮跑全量验证，按未舍入分数严格提高才换 best，平分留早轮。检测用单类 101 点 AP50，分数下限 0.001，每帧最多 100 框，不额外做 NMS。跟踪看该相机的 HOTA。两路不要求最佳轮次相同。
 - 可以按 `data/dancetrack.py` 的格式组织独立数据根目录。每路用 `<root>/DanceTrack/<split>/<sequence_id>/`，含 `seqinfo.ini`、`img1/00000001.jpg` 起的八位帧号和训练、验证用 `gt/gt.txt`。这里借用的是读取格式。为保留原 PNG 像素，可用指向原文件的软链接并测试解码，或从外部数据加载器按帧号映射读 PNG。不得混入 DanceTrack 样本。
-- 配置副本需设置 `DATASET_SPLITS: [train]`、`SAVE_CHECKPOINT_PER_EPOCH: 1`。检测配置默认每 5 轮才保存。跟踪配置的 `DETR_PRETRAIN` 改为本路检测 best。检查父配置路径。若使用外部验证，可关闭训练入口自带的基准评测。原训练入口不会自动执行上表的早停规则。按实际轮次记录，原代码 `checkpoint_0.pth` 对应完成第 1 轮。
+- 训练索引保留全部 233,809 帧。原版 `data/naive_sampler.py` 只采样标注有效的帧，检测阶段补齐尾批前应有 RGB 232,421 张、IR 232,342 张。跟踪片段也要求采样的每一帧有有效标注。验证和测试不经过这个筛选，空帧也要处理。
+- 配置副本需设置 `DATASET_SPLITS: [train]`、`SAVE_CHECKPOINT_PER_EPOCH: 1`。检测配置默认每 5 轮才保存。跟踪配置的 `DETR_PRETRAIN` 改为本路检测 best。检查父配置路径。使用外部验证时，在训练配置副本设置 `INFERENCE_DATASET: null`，导出轨迹时再显式指定数据集。原训练入口不会自动执行上表的早停规则。按实际轮次记录，原代码 `checkpoint_0.pth` 对应完成第 1 轮。
 - 参考 `docs/GET_STARTED.md` 使用 `accelerate launch`。原例为 8 进程，单进程每批为 2 张或 1 段。按实际资源配置进程数、每卡 batch 和累积步数，保持有效 batch 并记录实现差异。
 - 推理用 `submit_and_evaluate.py --inference-mode submit` 输出轨迹，再统一评分。短边 800、长边最多 1440。使用 `object-max`，检测、建轨、身份阈值依次为 0.3、0.6、0.2，容错 30 帧。每个视频重置 RuntimeTracker。
 
