@@ -11,14 +11,14 @@
 3. 解压分配给你的模型，按第 4 节准备环境。接好第 4.1 节的逐轮验证与早停，并按第 5 节做一次格式和评分自检。
 4. 全量训练并评测，按第 5 节交回结果。原项目的 MOT17、MOT20、DanceTrack 示例不能直接用于这张表。
 
-**停止规则**　每轮完整验证一次，检测器按 AP50、外观模型按 HOTA 选权重。每路连续 **5 轮**未超过历史最佳，或达到原配置的轮数上限，就结束该阶段。原版入口需要按第 4.1 节接入早停。
+**选权重与早停**　RGB、IR 各自训练和选轮。ByteTrack、BoT-SORT 和 OC-SORT 的检测器按 **AP50** 选，BoostTrack++ 的检测器按 **AP50:95** 选。两个带星号方法的 ReID 按 **本路验证集 HOTA** 选。每轮完整验证，连续 **5 轮**未提升或达到该阶段轮数上限即停。启动前请按第 4.1 节接入验证与早停。
 
 > **仓库范围**　四个 ZIP 均为作者源码。这里提供数据划分、格式、运行入口和核对标准。UAV-MM3D 转换程序、专用配置、权重及一键训练脚本不在包内。请在仓库外的工作目录编写转换与调用程序，保留作者代码原样。
 
 <details>
 <summary><strong>交给 AI 助手时，复制这段话</strong></summary>
 
-> 请读完 README.md 和 split.json，先核对可用的 GPU、依赖、数据根目录、输出位置及分配给你的方法。原始数据和作者源码保持只读，在独立目录生成数据索引、适配脚本、配置与结果。不要重新划分。按第 3 节核验 MM3D_0060 的两路标注，按第 4.1 节先接好逐轮验证和早停，再按第 4.2 节分别训练和跟踪。RGB、IR 独立选轮。检测看 AP50，外观看 HOTA，连续 5 轮未提升或达到上限就停止，取验证最佳权重。测试集不参与调参。按第 5 节检查完整性，交回配置、权重来源、逐段轨迹和汇总表。缺少权限或训练设置不明确时，先列出缺项，不要换成示例数据、行人权重或其他模型的检测结果。
+> 请读完 README.md 和 split.json，先核对可用的 GPU、依赖、数据根目录、输出位置及分配给你的方法。原始数据和作者源码保持只读，在独立目录生成数据索引、适配脚本、配置与结果。不要重新划分。按第 3 节核验 MM3D_0060 的两路标注，按第 4.1 节先接好逐轮验证和早停，再按第 4.2 节分别训练和跟踪。RGB、IR 各自选轮，不相加。检测阶段，ByteTrack、BoT-SORT、OC-SORT 使用 AP50，BoostTrack++ 使用 AP50:95。外观阶段仅限 BoT-SORT 和 BoostTrack++，固定本路最佳检测器和跟踪参数，按本路验证集 HOTA 选 ReID 权重。每个阶段每轮完整验证，连续 5 轮未提升或达到上限就停止，平分时保留较早轮。测试集只做最终评测。按第 5 节检查完整性，交回配置、权重来源、逐段轨迹和汇总表。缺少权限或训练设置不明确时，先列出缺项，不要换成示例数据、行人权重或其他模型的检测结果。
 
 </details>
 
@@ -151,37 +151,58 @@ done
 
 ### 4.1 每轮验证与早停
 
-每个方法的 RGB、IR 独立训练和选轮。每个阶段从第 1 轮重新计数，阶段之间不继承连续未提升次数。这是本项目在 UAV-MM3D 上的约定，沿用所选配置的轮数上限。
+**每个方法、每个相机、每个训练阶段单独选权重。** RGB 与 IR 可以选中不同轮次。检测器沿用各项目配套 YOLOX 的选优指标。本项目为 UAV-MM3D 增加了逐轮验证、连续 5 轮早停和按单路 HOTA 选择 ReID 权重的规则。
 
-| 训练项 | 每轮在本路验证集上比较 | 连续未提升即停 | 示例配置上限 |
+| 训练项 | 本路验证集选优指标 | 连续未提升即停 | 示例配置上限 |
 |---|---|---:|---:|
-| ByteTrack、BoT-SORT、OC-SORT 的 YOLOX 检测器 | 单类 AP50 | 5 轮 | 80 轮 |
-| BoostTrack++ 的 YOLOX 检测器 | 单类 AP50 | 5 轮 | 300 轮 |
-| BoT-SORT、BoostTrack++ 的 FastReID 外观模型 | 固定检测器及跟踪参数后的 HOTA | 5 轮 | 60 轮 |
+| [ByteTrack](https://github.com/ifzhang/ByteTrack/blob/d1bf0191adff59bc8fcfeaa0b33d3d1642552a99/yolox/core/trainer.py#L312)、[BoT-SORT](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/yolox/core/trainer.py#L310)、[OC-SORT](https://github.com/noahcao/OC_SORT/blob/8462e7e729a93ccd3bd995c0a79a890336cb3a0b/yolox/core/trainer.py#L310) 的 YOLOX 检测器 | **AP50**（`ap50`） | 5 轮 | 80 轮 |
+| [BoostTrack++](https://github.com/vukasin-stanojevic/BoostTrack/blob/fb5bfc3a8f067476565e753b3a73df4d757c9d03/external/YOLOX/yolox/core/trainer.py#L332) 的 YOLOX 检测器 | **AP50:95**（`ap50_95`） | 5 轮 | 300 轮 |
+| BoT-SORT、BoostTrack++ 的 FastReID 外观模型 | **HOTA**（固定本路最佳检测器及跟踪参数） | 5 轮 | 60 轮 |
 
-1. **先验再决定下一轮。** 每轮保存权重，按同一份划分完成该路 127 段、33,740 帧验证，包含空帧。第 1 轮建立最佳分数。未舍入的分数严格超过历史最高值时更新最佳权重并清零计数。持平或降低都加 1，平分保留早轮。
+1. **每轮验证。** 每轮保存权重，验证本路全部 127 段、33,740 帧，包含空帧。第 1 轮建立最佳分数。选优和早停使用表中同一指标，按未舍入的分数比较。只有严格提高才更新最佳权重并清零计数。持平或降低都加 1，平分保留早轮。
 2. **早停或到达上限。** 计数达到 5 或达到实际配置上限，任一满足就结束该阶段，加载验证最佳权重。例如第 4 轮最好，第 5～9 轮均未超过它，就在第 9 轮结束并选第 4 轮。如果第 9 轮刷新，计数清零，继续训练。不要把总轮数设成 5。
-3. **从检测转到跟踪。** ByteTrack 和 OC-SORT 直接用本路最佳检测器做关联。带星号的方法固定本路最佳检测器、候选阈值和关联参数，只更换外观权重，按第 5 节在验证集上逐轮计算 HOTA。可复用本路验证检测框，每轮重新提取外观特征并重置跟踪状态。
-4. **中断和恢复。** 保存每轮的完整精度分数、轮次、权重路径和验证范围，恢复时重放历史。验证失败、漏帧或分数异常时先补验，不能记零或重复计数。原来隔多轮才验证的任务如要沿用已有进度，须有可补验的逐轮权重并记录协议变更，不能将五次间隔验证写成连续五轮。
+3. **从检测转到跟踪。** ByteTrack 和 OC-SORT 直接用本路最佳检测器做关联，无须再选跟踪权重。BoT-SORT 和 BoostTrack++ 的 ReID 阶段从第 1 轮重新计数。固定本路最佳检测器、候选阈值和关联参数，只更换外观权重。可复用本路验证检测框，每轮重新提取外观特征，每段重置跟踪状态。按第 5 节读取本路验证集 `COMBINED` 行的 HOTA，不能直接平均各视频的 HOTA。
+4. **中断和恢复。** 记录指标名、完整精度分数、轮次、权重路径和验证范围。恢复时按同一指标重放历史。验证失败、漏帧或分数异常时先补验，不能记零或重复计数。如果原来隔几轮才验证，需先补齐逐轮验证记录。若已有 BoostTrack++ 检测日志只记了 AP50，先用各轮权重补算 AP50:95，再重算最佳轮次与未提升次数，不能混用两种分数。
 
-**在外部入口接入。** 保留原作者源码。将 YOLOX 配置副本的 `eval_interval` 设为 1，按 AP50 单独保存最佳权重。BoostTrack++ 内置 YOLOX 默认按 AP50:95 保存最佳，直接取默认 `best` 可能选错。FastReID 若使用评测钩子，将 `TEST.EVAL_PERIOD` 和 `SOLVER.CHECKPOINT_PERIOD` 设为 1，并接入单路验证跟踪。只调验证频率不会自动停止训练。
+**接入检测验证。** 将 YOLOX 配置副本的 `eval_interval` 设为 1。评估器返回的前两个值依次是 `ap50_95`、`ap50`。AP50:95 是 IoU 从 0.50 到 0.95、步长 0.05 的十档 AP 均值。例如，BoostTrack++ 某轮的 AP50 刷新纪录但 AP50:95 持平，该轮计为未提升，保留此前最佳权重。
+
+**接入外观验证。** 两份配套 FastReID 配置的 `TEST.EVAL_PERIOD` 默认为 1000，训练上限为 60 轮。外部入口需每轮验证并保存权重。若使用原版钩子，在配置副本中将 `TEST.EVAL_PERIOD` 和 `SOLVER.CHECKPOINT_PERIOD` 均设为 1，并按第 4.2 节接入本路验证跟踪。单独调验证频率不会自动早停。
 
 <details>
 <summary><strong>复制到外部训练入口的选轮函数（Python）</strong></summary>
 
-按方法、相机和阶段分开保存 `rows`。每轮核对序列名与时间戳后追加记录，包含 `epoch`、`split`、`sequences`、`frames`、`score` 和权重路径。实际轮次从 1 开始，分数用未舍入的百分制数值。
+按方法、相机和阶段分开保存 `rows`。每轮核对序列名和时间戳后，记录从 1 开始的 `epoch`、`split`、`sequences`、`frames`、指标名 `metric`、百分制原始分数 `score` 和权重路径。`method` 使用表中的方法名，`stage` 为 `det` 或 `reid`。下方示例将 YOLOX 和 TrackEval 返回的 0～1 原始值转为百分制，已是百分制的日志无需再乘 100。
 
 ```python
 import math
+
+def validation_score(method, stage, *, ap50=None, ap50_95=None, hota=None):
+    """传入当前相机的验证结果，返回指标名和百分制分数。"""
+    method = method.rstrip("*")
+    if stage == "det" and method in ("ByteTrack", "BoT-SORT", "OC-SORT"):
+        key, value = "AP50", ap50
+    elif stage == "det" and method == "BoostTrack++":
+        key, value = "AP50:95", ap50_95
+    elif stage == "reid" and method in ("BoT-SORT", "BoostTrack++"):
+        key, value = "HOTA", hota
+    else:
+        raise ValueError("方法或训练阶段不匹配")
+    if value is None or not 0 <= float(value) <= 1:
+        raise ValueError(f"缺少有效的 {key} 原始值")
+    return key, 100 * float(value)
+
 
 def select_epoch(rows, cap):
     """每次传入同一方法、相机和训练阶段从第 1 轮开始的全部验证记录。"""
     if not rows or not isinstance(cap, int) or cap < 1:
         raise ValueError("缺少验证记录或轮数上限无效")
+    metric = rows[0]["metric"]
+    if metric not in ("AP50", "AP50:95", "HOTA"):
+        raise ValueError("未知的选优指标")
     best_epoch, best_score = 0, -math.inf
     for epoch, row in enumerate(rows, 1):
         score = float(row["score"])
-        if (row["epoch"] != epoch or row["split"] != "val"
+        if (row["epoch"] != epoch or row["split"] != "val" or row["metric"] != metric
                 or row["sequences"] != 127 or row["frames"] != 33740
                 or not math.isfinite(score) or not 0 <= score <= 100):
             raise ValueError(f"第 {epoch} 轮验证记录异常，请核对并补验")
@@ -194,7 +215,7 @@ def select_epoch(rows, cap):
     return best_epoch, stale, stop
 ```
 
-在每轮完整验证结束后、下一轮开始前，调用 `best_epoch, stale, stop = select_epoch(rows, cap)`。传入本次实际配置的轮数上限 `cap`。保存最佳轮、连续未提升次数及停止原因，保留最佳权重和最近恢复断点。若 `stop` 为真，退出本阶段训练循环。多卡训练由主进程汇总分数并向所有进程同步停止决定。
+对检测器调用 `metric, score = validation_score(method, "det", ap50=ap50, ap50_95=ap50_95)`，对外观模型调用 `metric, score = validation_score(method, "reid", hota=hota)`。将返回值写入当轮记录并追加到 `rows`，再调用 `best_epoch, stale, stop = select_epoch(rows, cap)`。`cap` 取实际配置的轮数上限。保存最佳轮、连续未提升次数及停止原因，保留最佳权重和最近恢复断点。若 `stop` 为真，退出本阶段训练循环。多卡训练由主进程汇总分数并向所有进程同步停止决定。
 
 </details>
 
@@ -232,7 +253,7 @@ $FASTREID_DATASETS/MOT17-ReID/bounding_box_train/0000001_MOT17-01-FRCNN_0000001_
 
 第一个数字是由 `(sequence_id, ID)` 映射得到的全局正整数，`01` 是相机号，末尾数字区分帧。同一身份的不同帧必须共用第一个数字。这里借用原加载器的命名格式，只放 UAV-MM3D 训练段裁剪图。配置副本需保留 `_BASE_` 引用关系，核查实际读取的身份数和裁剪图数量。
 
-原版 FastReID 的跨相机检索会剔除同身份、同相机的配对。若没有可用的跨相机验证对，请在外部入口继承 `DefaultTrainer`，让 `test` 调用本路验证跟踪，或返回空字典并在外部验证保存的权重。不要虚构第二台相机，也不要直接清空 `DATASETS.TESTS`，该版本的保存钩子会访问其首项。
+**ReID 验证只用本路视频。** [FastReID 原版检索](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/fast_reid/fastreid/evaluation/rank.py#L121-L131)会剔除同身份、同相机的候选图。本实验按序列定义身份，单路没有跨相机正样本，因此按本路验证跟踪 HOTA 选权重。请在外部入口继承 `DefaultTrainer`，让 `test` 在验证集跑跟踪并返回 `{"metric": 100 * hota}`，其中 `hota` 是 TrackEval 汇总的 0～1 原始值。若在训练器外逐轮加载权重验证，需跳过默认检索，并在下一轮开始前完成 HOTA 计算和早停判断。不要虚构相机号或直接清空 `DATASETS.TESTS`，原保存钩子会访问其首项。
 
 **在线跟踪。** BoT-SORT 的 `tools/track.py` 默认从文件读相机运动。缺少对应序列的运动文件时，可在外部调用中选 `cmc_method="sparseOptFlow"`，记录实际选择。BoostTrack++ 的 `tag` 格式为 `视频名:帧号`，例如 `rgb_val_MM3D_0060:1`，构造跟踪器时的 `video_name` 取冒号前的部分。切换模态、权重或检测设置时换独立缓存目录，避免误读上一组特征和运动估计。
 
@@ -328,7 +349,7 @@ python3 "$TRACKEVAL/scripts/run_mot_challenge.py" \
 ### 交付检查表
 
 - [ ] 每个方法有 RGB 和 IR 各 253 个测试轨迹文件，每路覆盖 67,280 帧，序列名与 `split.json` 完全相符。核对 RGB 真值 188,892 框、IR 真值 187,767 框。
-- [ ] 提供配置副本、外部适配程序、执行命令、环境版本、随机种子、有效 batch、权重来源或校验值、逐轮验证日志、早停参数、实际停止原因、训练轮数和入选轮次。注明检测器是否共享、ReID 是否启用。
+- [ ] 提供配置副本、外部适配程序、执行命令、环境版本、随机种子、有效 batch、权重来源或校验值、每路各阶段的选优指标和逐轮验证日志、早停参数、实际停止原因、训练轮数和入选轮次。注明检测器是否共享、ReID 是否启用。
 - [ ] 提供逐视频明细、两路 TrackEval 汇总、下表结果。无完整结果的项目留空，附缺项原因。不要用验证结果或样例结果补位。
 
 | 方法 | RGB MOTA↑ | RGB HOTA↑ | RGB IDF1↑ | RGB IDs↓ | IR MOTA↑ | IR HOTA↑ | IR IDF1↑ | IR IDs↓ |
