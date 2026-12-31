@@ -8,17 +8,17 @@
 
 1. 下载整个仓库，进入包含 `README.md` 和 `split.json` 的目录。若已有数据，直接做第 2 节的只读检查。
 2. 先用验证集的 **`MM3D_0060`** 检查转换结果。该段有两架无人机，299 对帧。第 3 节给出了可对照的首帧坐标。
-3. 解压分配给你的模型，按第 4 节准备环境。接好第 4.1 节的逐轮验证与早停，并按第 5 节做一次格式和评分自检。
+3. 解压分配给你的模型，按第 4 节准备环境。接好第 4.1 节的逐轮验证与检测器早停，并按第 5 节做一次格式和评分自检。
 4. 全量训练并评测，按第 5 节交回结果。原项目的 MOT17、MOT20、DanceTrack 示例不能直接用于这张表。
 
-**选权重与早停**　RGB、IR 独立训练和选轮。**检测器至少 10 轮，ReID 至少 51 轮**。各阶段从第 1 轮开始完整验证，达到本阶段最低轮数且连续 **5 轮**未提升才早停，达到上限也停止。ByteTrack、BoT-SORT 和 OC-SORT 检测器看 **AP50**，BoostTrack++ 检测器看 **AP50:95**。两个带星号方法的 ReID 看 **本路验证集 HOTA**。请按第 4.1 节接入验证与早停。
+**训练与选权重**　RGB、IR 独立运行。**只有检测器使用早停**，满 10 轮且连续 5 轮未提升时停止，达到上限也停止。BoT-SORT 和 BoostTrack++ 的 ReID 每路 **固定训练 60 轮，不早停**，按单路验证集 HOTA 选权重。四种跟踪器的轨迹关联均直接运行，无需额外训练。具体指标与示例见第 4.1 节。
 
 > **仓库范围**　四个 ZIP 均为作者源码。这里提供数据划分、格式、运行入口和核对标准。UAV-MM3D 转换程序、专用配置、权重及一键训练脚本不在包内。请在仓库外的工作目录编写转换与调用程序，保留作者代码原样。
 
 <details>
 <summary><strong>交给 AI 助手时，复制这段话</strong></summary>
 
-> 请读完 README.md 和 split.json，先核对可用的 GPU、依赖、数据根目录、输出位置及分配给你的方法。原始数据和作者源码保持只读，在独立目录生成数据索引、适配脚本、配置与结果。不要重新划分。按第 3 节核验 MM3D_0060 的两路标注，按第 4.1 节先接好逐轮验证和早停，再按第 4.2 节分别训练和跟踪。RGB、IR 各自选轮，不相加。检测阶段，ByteTrack、BoT-SORT、OC-SORT 使用 AP50，BoostTrack++ 使用 AP50:95。外观阶段仅限 BoT-SORT 和 BoostTrack++，固定本路最佳检测器和跟踪参数，按本路验证集 HOTA 选 ReID 权重。保留原学习率日程，两个 ReID 均使用 `SOLVER.DELAY_EPOCHS = 30`、`SOLVER.WARMUP_ITERS = 2000`、`SOLVER.MAX_EPOCH = 60`。检测器至少训练 10 轮，ReID 至少训练 51 轮，最多 60 轮。各阶段分别从第 1 轮起逐轮完整验证，平分时保留较早轮。达到各自最低轮数且连续 5 轮未提升时早停。达到上限时也停止。加载该阶段全程验证最佳权重。测试集只做最终评测。按第 5 节检查完整性，交回配置、权重来源、逐段轨迹和汇总表。缺少权限或训练设置不明确时，先列出缺项，不要换成示例数据、行人权重或其他模型的检测结果。
+> 请读完 README.md 和 split.json，先核对可用的 GPU、依赖、数据根目录、输出位置及分配给你的方法。原始数据和作者源码保持只读，在独立目录生成数据索引、适配脚本、配置与结果。不要重新划分。按第 3 节核验 MM3D_0060 的两路标注，按第 4.1 节先接好逐轮验证和检测器早停，再按第 4.2 节分别训练和跟踪。RGB、IR 各自选轮，不相加。检测阶段，ByteTrack、BoT-SORT、OC-SORT 使用 AP50，BoostTrack++ 使用 AP50:95。外观阶段仅限 BoT-SORT 和 BoostTrack++，固定本路最佳检测器和跟踪参数，按本路验证集 HOTA 选 ReID 权重。保留原学习率日程，两个 ReID 均使用 `SOLVER.DELAY_EPOCHS = 30`、`SOLVER.WARMUP_ITERS = 2000`、`SOLVER.MAX_EPOCH = 60`。检测器训练满 10 轮后，连续 5 轮未提升时早停，达到训练上限也停。ReID 每路固定训练 60 轮，不早停。从第 1 轮起逐轮完整验证，平分时保留较早轮。各阶段结束后加载全程验证最佳权重，直接运行在线关联，不再训练跟踪器。测试集只做最终评测。按第 5 节检查完整性，交回配置、权重来源、逐段轨迹和汇总表。缺少权限或训练设置不明确时，先列出缺项，不要换成示例数据、行人权重或其他模型的检测结果。
 
 </details>
 
@@ -151,36 +151,34 @@ done
 
 ### 4.1 每轮验证与早停
 
-**每个方法、每个相机、每个训练阶段单独选权重。** 两路可以选中不同轮次。检测器沿用各项目配套 YOLOX 的选优指标。两种 ReID 均固定本路检测器，按完整验证集的跟踪 HOTA 选轮。下表中的早停条件是本项目为 UAV-MM3D 设定的实验规则。
+**每个方法、每个相机单独选权重。** RGB、IR 可以选中不同轮次。检测器沿用各项目配套 YOLOX 的选优指标。只有检测器使用早停。两个带星号的方法另行训练 ReID，按本路验证集的跟踪 HOTA 选外观权重。
 
-| 训练项 | 本路验证集选优指标 | 最少训练 | 连续未提升 | 示例配置上限 |
-|---|---|---:|---:|---:|
-| [ByteTrack](https://github.com/ifzhang/ByteTrack/blob/d1bf0191adff59bc8fcfeaa0b33d3d1642552a99/yolox/core/trainer.py#L312)、[BoT-SORT](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/yolox/core/trainer.py#L310)、[OC-SORT](https://github.com/noahcao/OC_SORT/blob/8462e7e729a93ccd3bd995c0a79a890336cb3a0b/yolox/core/trainer.py#L310) 的 YOLOX 检测器 | **AP50**（`ap50`） | 10 轮 | 5 轮 | 80 轮 |
-| [BoostTrack++](https://github.com/vukasin-stanojevic/BoostTrack/blob/fb5bfc3a8f067476565e753b3a73df4d757c9d03/external/YOLOX/yolox/core/trainer.py#L332) 的 YOLOX 检测器 | **AP50:95**（`ap50_95`） | 10 轮 | 5 轮 | 300 轮 |
-| BoT-SORT、BoostTrack++ 的 FastReID 外观模型 | **HOTA**（固定本路最佳检测器及跟踪参数） | **51 轮** | 5 轮 | 60 轮 |
+| 训练项 | 本路验证集选优指标 | 最少训练 | 早停条件 | 配置上限 |
+|---|---|---:|---|---:|
+| [ByteTrack](https://github.com/ifzhang/ByteTrack/blob/d1bf0191adff59bc8fcfeaa0b33d3d1642552a99/yolox/core/trainer.py#L312)、[BoT-SORT](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/yolox/core/trainer.py#L310)、[OC-SORT](https://github.com/noahcao/OC_SORT/blob/8462e7e729a93ccd3bd995c0a79a890336cb3a0b/yolox/core/trainer.py#L310) 的 YOLOX 检测器 | **AP50**（`ap50`） | 10 轮 | 连续 5 轮未提升 | 80 轮 |
+| [BoostTrack++](https://github.com/vukasin-stanojevic/BoostTrack/blob/fb5bfc3a8f067476565e753b3a73df4d757c9d03/external/YOLOX/yolox/core/trainer.py#L332) 的 YOLOX 检测器 | **AP50:95**（`ap50_95`） | 10 轮 | 连续 5 轮未提升 | 300 轮 |
+| BoT-SORT、BoostTrack++ 的 FastReID 外观模型 | **HOTA**（固定本路最佳检测器及跟踪参数） | **60 轮** | **不早停** | 60 轮 |
 
-1. **每轮验证。** 每轮保存权重，验证本路全部 127 段、33,740 帧，包含空帧。第 1 轮建立最佳分数。选优和早停使用表中同一指标，按未舍入的分数比较。只有严格提高才更新最佳权重并清零计数。持平或降低都加 1，平分保留早轮。
-2. **先比较当轮成绩，再判断是否停止。** 检测器最早在第 10 轮结束后停，ReID 最早在第 51 轮结束后停。满足本阶段最低轮数且连续至少 5 轮未提升时早停，达到上限也停止。最低轮数只限制何时停训。各阶段从第 1 轮开始记录最佳成绩，所有已验证的轮次均可入选。
-3. **从检测转到跟踪。** ByteTrack 和 OC-SORT 直接用本路最佳检测器做关联，无须再选跟踪权重。BoT-SORT 和 BoostTrack++ 的 ReID 阶段从第 1 轮重新计数。固定本路最佳检测器、候选阈值和关联参数，只更换外观权重。可复用本路验证检测框，每轮重新提取外观特征，每段重置跟踪状态。按第 5 节读取本路验证集 `COMBINED` 行的 HOTA，不能直接平均各视频的 HOTA。
-4. **中断和恢复。** 记录指标名、完整精度分数、轮次、权重路径和验证范围。恢复时按同一指标重放历史。验证失败、漏帧或分数异常时先补验，不能记零或重复计数。如果原来隔几轮才验证，需先补齐逐轮验证记录。若已有 BoostTrack++ 检测日志只记了 AP50，先用各轮权重补算 AP50:95，再重算最佳轮次与未提升次数，不能混用两种分数。
+1. **每轮验证。** 从第 1 轮开始保存权重，验证本路全部 127 段、33,740 帧，包含空帧。用未舍入的分数比较，只有严格提高才更新最佳权重。平分保留较早轮。测试集不参与选轮。
+2. **检测器早停。** 每轮先更新最佳分数，再判断是否停止。严格提高时未提升次数清零，持平或降低时加 1。已完成至少 10 轮且连续至少 5 轮未提高时早停，达到上限也停止。前 9 轮同样可以入选。ByteTrack 和 OC-SORT 直接用本路最佳检测器做关联。
+3. **ReID 固定训练 60 轮。** BoT-SORT 和 BoostTrack++ 分别训练 RGB、IR 外观模型。固定本路最佳检测器、候选阈值和关联参数，每轮只更换外观权重。可复用本路验证检测框，须重新提取外观特征，每段重置跟踪状态。按第 5 节读取本路验证集 `COMBINED` 行的 HOTA。即使多轮未提升，也要完成 60 轮训练和 60 次验证，再取全过程 HOTA 最高的权重。
+4. **完整测试。** 选好检测器和需要的 ReID 权重后，按时间顺序处理每路全部 253 段、67,280 帧，包含空帧。关联器逐帧更新轨迹状态，不更新网络参数，没有独立训练轮次、最佳权重或早停条件。
+5. **中断和恢复。** 记录指标名、完整精度分数、轮次、权重路径和验证范围。恢复时按同一指标重放历史。验证失败、漏帧或分数异常时先补验，不能记零或重复计数。如果原来隔几轮才验证，需先补齐逐轮验证记录。若已有 BoostTrack++ 检测日志只记了 AP50，先用各轮权重补算 AP50:95，再重算最佳轮次与未提升次数，不能混用两种分数。
 
 **选轮示例**
 
 - 检测器在第 4 轮取得最佳成绩，此后一直未提升。第 10 轮结束后停训，选第 4 轮。
-- ReID 在第 20 轮取得最佳成绩，此后一直未提升。仍要跑完第 51 轮，最终用第 20 轮。
-- ReID 在第 51 轮刷新最佳成绩，计数归零。第 52～56 轮均未提升时在第 56 轮结束后停训。
-- 若另一条 ReID 训练曲线持续提升到第 58 轮，随后两轮持平，则在第 60 轮达到上限时停止，选第 58 轮。
+- 检测器在第 8 轮刷新最佳成绩，随后 5 轮均未提高。第 13 轮结束后停训，选第 8 轮。
+- ReID 在第 20 轮取得全程最高 HOTA，第 60 轮与它持平。跑完第 60 轮后，测试时加载第 20 轮的 ReID 权重。
 
 **原版学习率日程**
 
 - 四个 YOLOX 检测器均采用 `yoloxwarmcos`，先预热再按余弦衰减，末段保持最低学习率。第 4.2 节列出的 [ByteTrack](https://github.com/ifzhang/ByteTrack/blob/d1bf0191adff59bc8fcfeaa0b33d3d1642552a99/yolox/exp/yolox_base.py#L46)、[BoT-SORT](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/yolox/exp/yolox_base.py#L46)、[OC-SORT](https://github.com/noahcao/OC_SORT/blob/8462e7e729a93ccd3bd995c0a79a890336cb3a0b/yolox/exp/yolox_base.py#L46) 示例配置预热 1 轮，[BoostTrack++](https://github.com/vukasin-stanojevic/BoostTrack/blob/fb5bfc3a8f067476565e753b3a73df4d757c9d03/external/YOLOX/yolox/exp/yolox_base.py#L79) 预热 5 轮。保留各自的原始日程和上限，不把 `max_epoch` 设为 10。
 - [BoT-SORT 的 FastReID](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/fast_reid/configs/Base-SBS.yml#L43-L55) 和 [BoostTrack++ 的 FastReID](https://github.com/vukasin-stanojevic/BoostTrack/blob/fb5bfc3a8f067476565e753b3a73df4d757c9d03/external/fast_reid/configs/Base-SBS.yml#L43-L55) 均使用 `CosineAnnealingLR`。**保留原版 30 轮衰减延迟**（`SOLVER.DELAY_EPOCHS = 30`）、2,000 步预热（`SOLVER.WARMUP_ITERS = 2000`）和 60 轮上限（`SOLVER.MAX_EPOCH = 60`）。
 
-**为什么 ReID 最少训练 51 轮？** 按[学习率调度器](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/fast_reid/fastreid/solver/build.py#L312-L346)和[轮末更新逻辑](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/fast_reid/fastreid/engine/hooks.py#L263-L267)，在预热已于前 30 轮内完成的情况下，第 31 轮结束后第一次调整余弦学习率。第 36 轮的基础学习率仍约为峰值的 93.3%。进入衰减阶段后，第 47 轮首次低于峰值的一半。本项目让模型在该范围内完整训练 5 轮（第 47～51 轮），再判断能否早停。该下限依据学习率日程设定，实际最佳轮次由验证集决定。训练时请记录实际学习率，保持原配置的 60 轮总日程。
-
 **接入检测验证。** 将 YOLOX 配置副本的 `eval_interval` 设为 1。评估器返回的前两个值依次是 `ap50_95`、`ap50`。AP50:95 是 IoU 从 0.50 到 0.95、步长 0.05 的十档 AP 均值。例如，BoostTrack++ 某轮的 AP50 刷新纪录但 AP50:95 持平，该轮计为未提升，保留此前最佳权重。
 
-**接入外观验证。** 两份配套 FastReID 配置的 `TEST.EVAL_PERIOD` 默认为 1000，训练上限为 60 轮。外部入口需每轮验证并保存权重。若使用原版钩子，在配置副本中将 `TEST.EVAL_PERIOD` 和 `SOLVER.CHECKPOINT_PERIOD` 均设为 1，并按第 4.2 节接入本路验证跟踪。单独调验证频率不会自动早停。
+**接入外观验证。** 原版 FastReID 的 `TEST.EVAL_PERIOD` 为 1000。本实验在配置副本中将 `TEST.EVAL_PERIOD` 和 `SOLVER.CHECKPOINT_PERIOD` 设为 1，按第 4.2 节接入单路验证跟踪。HOTA 仅用于选择 ReID 权重，不用于提前终止训练。
 
 <details>
 <summary><strong>复制到外部训练入口的选轮函数（Python）</strong></summary>
@@ -213,10 +211,10 @@ def select_epoch(rows, cap):
     metric = rows[0]["metric"]
     if metric not in ("AP50", "AP50:95", "HOTA"):
         raise ValueError("未知的选优指标")
-    # 本实验只有 ReID 按验证 HOTA 选轮。两个检测指标共用 10 轮下限。
-    min_epochs = 51 if metric == "HOTA" else 10
-    if metric == "HOTA" and cap != 60:
-        raise ValueError("ReID 的原始训练上限须保留为 60 轮")
+    # 本实验只有 ReID 按 HOTA 选轮，固定跑满 60 轮。
+    is_reid = metric == "HOTA"
+    if is_reid and cap != 60:
+        raise ValueError("ReID 固定训练 60 轮，请将 cap 设为 60")
     best_epoch, best_score = 0, -math.inf
     for epoch, row in enumerate(rows, 1):
         score = float(row["score"])
@@ -227,19 +225,20 @@ def select_epoch(rows, cap):
         if score > best_score:
             best_epoch, best_score = epoch, score
         stale = epoch - best_epoch
-        stop = (epoch >= min_epochs and stale >= 5) or epoch >= cap
+        early_stop = not is_reid and epoch >= 10 and stale >= 5
+        stop = epoch >= cap or early_stop
         if stop and epoch < len(rows):
             raise ValueError(f"第 {epoch} 轮已达到停止条件，请核对实验历史")
     return best_epoch, stale, stop
 ```
 
-对检测器调用 `metric, score = validation_score(method, "det", ap50=ap50, ap50_95=ap50_95)`，对外观模型调用 `metric, score = validation_score(method, "reid", hota=hota)`。将返回值写入当轮记录并追加到 `rows`，再调用 `best_epoch, stale, stop = select_epoch(rows, cap)`。`cap` 传入配置上限。前三个检测器用 80，BoostTrack++ 检测器用 300，两个 ReID 均用 60。函数根据指标自动选择 10 轮或 51 轮的下限。恢复训练时传入从第 1 轮起的完整记录，进入 ReID 阶段时新建空记录。保存最佳轮、连续未提升次数及停止原因，保留最佳权重和最近恢复断点。若 `stop` 为真，退出本阶段训练循环。多卡训练由主进程汇总分数并向所有进程同步停止决定。
+对检测器调用 `metric, score = validation_score(method, "det", ap50=ap50, ap50_95=ap50_95)`，对外观模型调用 `metric, score = validation_score(method, "reid", hota=hota)`。将返回值写入当轮记录并追加到 `rows`，再调用 `best_epoch, stale, stop = select_epoch(rows, cap)`。`cap` 传入配置上限。前三个检测器用 80，BoostTrack++ 检测器用 300，两个 ReID 均用 60。ReID 的 `stale` 仅供记录，`stop` 仅在第 60 轮为真。恢复训练时传入从第 1 轮起的完整记录，进入 ReID 阶段时新建空记录。保存最佳轮、连续未提升次数及停止原因，保留最佳权重和最近恢复断点。若 `stop` 为真，退出本阶段训练循环。多卡训练由主进程汇总分数并向所有进程同步停止决定。
 
 </details>
 
 ### 4.2 检测、外观训练与逐帧关联
 
-这四项先检测再关联。要在 UAV-MM3D 上训练的是检测器和带星号方法的外观模型。卡尔曼滤波、匹配和轨迹管理本身没有额外训练轮次。
+这四项先检测再关联。ByteTrack、OC-SORT 只训练各自的检测器。BoT-SORT、BoostTrack++ 另需训练外观重识别网络。验证时用跟踪结果评价外观模型，卡尔曼滤波、匹配和轨迹管理直接执行，无须再训练。
 
 **训练检测器。** 每路的检测器从相应作者支持的 COCO 初始权重开始，按作者配置在 UAV-MM3D 训练集训练。例如 ByteTrack 的 [YOLOX-X 预训练模型库](https://github.com/Megvii-BaseDetection/YOLOX/tree/0.1.0)。不能将 MOT17 行人微调权重当作无人机训练结果，也不使用自研方法的检测器。记录每个方法实际使用的权重。若多种关联器读同一份检测框，结果表须标明共享检测器。
 
@@ -271,7 +270,7 @@ $FASTREID_DATASETS/MOT17-ReID/bounding_box_train/0000001_MOT17-01-FRCNN_0000001_
 
 第一个数字是由 `(sequence_id, ID)` 映射得到的全局正整数，`01` 是相机号，末尾数字区分帧。同一身份的不同帧必须共用第一个数字。这里借用原加载器的命名格式，只放 UAV-MM3D 训练段裁剪图。配置副本需保留 `_BASE_` 引用关系，核查实际读取的身份数和裁剪图数量。
 
-**ReID 验证只用本路视频。** [FastReID 原版检索](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/fast_reid/fastreid/evaluation/rank.py#L121-L131)会剔除同身份、同相机的候选图。本实验按序列定义身份，单路没有跨相机正样本，因此按本路验证跟踪 HOTA 选权重。请在外部入口继承 `DefaultTrainer`，让 `test` 在验证集跑跟踪并返回 `{"metric": 100 * hota}`，其中 `hota` 是 TrackEval 汇总的 0～1 原始值。若在训练器外逐轮加载权重验证，需跳过默认检索，并在下一轮开始前完成 HOTA 计算和早停判断。不要虚构相机号或直接清空 `DATASETS.TESTS`，原保存钩子会访问其首项。
+**ReID 验证只用本路视频。** [FastReID 原版检索](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/fast_reid/fastreid/evaluation/rank.py#L121-L131)会剔除同身份、同相机的候选图。本实验按序列定义身份，单路没有跨相机正样本，因此按本路验证跟踪 HOTA 选权重。请在外部入口继承 `DefaultTrainer`，让 `test` 在验证集跑跟踪并返回 `{"metric": 100 * hota}`，其中 `hota` 是 TrackEval 汇总的 0～1 原始值。若在训练器外逐轮加载权重验证，需跳过默认检索，并为所有 60 轮保存按序列汇总的本路验证 HOTA。不要虚构相机号或直接清空 `DATASETS.TESTS`，原保存钩子会访问其首项。
 
 **在线跟踪。** BoT-SORT 的 `tools/track.py` 默认从文件读相机运动。缺少对应序列的运动文件时，可在外部调用中选 `cmc_method="sparseOptFlow"`，记录实际选择。BoostTrack++ 的 `tag` 格式为 `视频名:帧号`，例如 `rgb_val_MM3D_0060:1`，构造跟踪器时的 `video_name` 取冒号前的部分。切换模态、权重或检测设置时换独立缓存目录，避免误读上一组特征和运动估计。
 
@@ -291,7 +290,7 @@ $FASTREID_DATASETS/MOT17-ReID/bounding_box_train/0000001_MOT17-01-FRCNN_0000001_
 <details>
 <summary><strong>训练入口示例</strong>（先准备好自己的数据和配置副本）</summary>
 
-下列原版命令只展示启动参数。正式实验请从已接入第 4.1 节早停判断的外部入口启动。以下变量表示实际文件路径和训练资源。示例不包含数据转换。逐个运行，缺少配置时先停下检查。GPU 数量、总 batch 和权重路径在启动前确定。
+下列原版命令只展示启动参数。正式实验请从已接入第 4.1 节逐轮验证和检测器早停的外部入口启动。以下变量表示实际文件路径和训练资源。示例不包含数据转换。逐个运行，缺少配置时先停下检查。GPU 数量、总 batch 和权重路径在启动前确定。
 
 ```bash
 # 在上表所列目录执行，BoT-SORT 将 tools/train.py 换为 yolox/train.py
@@ -367,7 +366,7 @@ python3 "$TRACKEVAL/scripts/run_mot_challenge.py" \
 ### 交付检查表
 
 - [ ] 每个方法有 RGB 和 IR 各 253 个测试轨迹文件，每路覆盖 67,280 帧，序列名与 `split.json` 完全相符。核对 RGB 真值 188,892 框、IR 真值 187,767 框。
-- [ ] 提供配置副本、外部适配程序、执行命令、环境版本、随机种子、有效 batch、实际学习率日程和预热设置、权重来源或校验值、每路各阶段的选优指标和逐轮验证日志、各阶段最低轮数、连续未提升次数、实际停止原因、训练轮数和入选轮次。注明检测器是否共享、ReID 是否启用。
+- [ ] 提供配置副本、外部适配程序、执行命令、环境版本、随机种子、有效 batch、实际学习率日程和预热设置、权重来源或校验值、每路各阶段的选优指标和逐轮验证日志、检测器早停记录、实际训练轮数和入选轮次。带星号的方法还需每路各 60 轮的 ReID 验证 HOTA。注明检测器是否共享、ReID 是否启用。
 - [ ] 提供逐视频明细、两路 TrackEval 汇总、下表结果。无完整结果的项目留空，附缺项原因。不要用验证结果或样例结果补位。
 
 | 方法 | RGB MOTA↑ | RGB HOTA↑ | RGB IDF1↑ | RGB IDs↓ | IR MOTA↑ | IR HOTA↑ | IR IDF1↑ | IR IDs↓ |
