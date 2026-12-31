@@ -1,6 +1,6 @@
 # UAV-MM3D 双路多目标跟踪实验说明
 
-**交付目标**　用 ByteTrack、BoT-SORT*、OC-SORT、BoostTrack++* 和 MOTIP 跟踪无人机。每个方法分别处理 RGB 和 IR，交付两路逐视频轨迹和 MOTA、HOTA、IDF1、IDs。星号表示开启外观重识别（ReID）。不使用 Event、LiDAR、Radar 或跨相机信息。
+**交付目标**　用 ByteTrack、BoT-SORT\*、OC-SORT 和 BoostTrack++\* 跟踪无人机。每个方法分别处理 RGB 和 IR，交付两路逐视频轨迹和 MOTA、HOTA、IDF1、IDs。星号表示开启外观重识别（ReID）。不使用 Event、LiDAR、Radar 或跨相机信息。
 
 [下载数据](https://pan.baidu.com/s/1TzAlk8yeTbmHqnpS5JGAKg) · 提取码 **`uavm`**　｜　[固定划分](split.json)　｜　[数据集作者说明](https://github.com/zou-longkun/UAVMM3D#2-dataset-download)
 
@@ -8,15 +8,17 @@
 
 1. 下载整个仓库，进入包含 `README.md` 和 `split.json` 的目录。若已有数据，直接做第 2 节的只读检查。
 2. 先用验证集的 **`MM3D_0060`** 检查转换结果。该段有两架无人机，299 对帧。第 3 节给出了可对照的首帧坐标。
-3. 解压分配给你的模型，按第 4 节准备环境。先按第 5 节做一次独立的格式和评分自检，再全量训练与评测。
-4. 按第 5 节交回结果。原项目的 MOT17、MOT20、DanceTrack 示例不能直接用于这张表。
+3. 解压分配给你的模型，按第 4 节准备环境。接好第 4.1 节的逐轮验证与早停，并按第 5 节做一次格式和评分自检。
+4. 全量训练并评测，按第 5 节交回结果。原项目的 MOT17、MOT20、DanceTrack 示例不能直接用于这张表。
 
-> **仓库范围**　五个 ZIP 均为作者源码。这里提供数据划分、格式、运行入口和核对标准。UAV-MM3D 转换程序、专用配置、权重及一键训练脚本不在包内。请在仓库外的工作目录编写转换与调用程序，保留作者代码原样。
+**停止规则**　每轮完整验证一次，检测器按 AP50、外观模型按 HOTA 选权重。每路连续 **5 轮**未超过历史最佳，或达到原配置的轮数上限，就结束该阶段。原版入口需要按第 4.1 节接入早停。
+
+> **仓库范围**　四个 ZIP 均为作者源码。这里提供数据划分、格式、运行入口和核对标准。UAV-MM3D 转换程序、专用配置、权重及一键训练脚本不在包内。请在仓库外的工作目录编写转换与调用程序，保留作者代码原样。
 
 <details>
 <summary><strong>交给 AI 助手时，复制这段话</strong></summary>
 
-> 请读完 README.md 和 split.json，先核对可用的 GPU、依赖、数据根目录、输出位置及分配给你的方法。原始数据和作者源码保持只读，在独立目录生成数据索引、适配脚本、配置与结果。不要重新划分。按第 3 节核验 MM3D_0060 的两路标注，按第 4 节分别训练和跟踪。只用验证集选权重，测试集不参与调参。按第 5 节检查完整性，交回配置、权重来源、逐段轨迹和汇总表。缺少权限或训练设置不明确时，先列出缺项，不要换成示例数据、行人权重或其他模型的检测结果。
+> 请读完 README.md 和 split.json，先核对可用的 GPU、依赖、数据根目录、输出位置及分配给你的方法。原始数据和作者源码保持只读，在独立目录生成数据索引、适配脚本、配置与结果。不要重新划分。按第 3 节核验 MM3D_0060 的两路标注，按第 4.1 节先接好逐轮验证和早停，再按第 4.2 节分别训练和跟踪。RGB、IR 独立选轮。检测看 AP50，外观看 HOTA，连续 5 轮未提升或达到上限就停止，取验证最佳权重。测试集不参与调参。按第 5 节检查完整性，交回配置、权重来源、逐段轨迹和汇总表。缺少权限或训练设置不明确时，先列出缺项，不要换成示例数据、行人权重或其他模型的检测结果。
 
 </details>
 
@@ -120,23 +122,22 @@ PY
 
 若两路得到相同的横坐标，先检查是否误用了同一相机的标注或内参。若框数不符，先核对时间戳和身份映射，暂缓长时间训练。
 
-## 4. 五个方法怎样运行
+## 4. 四个方法怎样运行
 
 点击下表中的压缩包可下载对应源码。作者、版本与原说明可通过右侧链接查看。每个项目建议单独建环境，避免不同版本 YOLOX、PyTorch 和 CUDA 扩展相互覆盖。
 
 | 方法 | 源码包 | 入口与使用要点 | 原项目版本 |
 |---|---|---|---|
 | ByteTrack | [ByteTrack.zip](ByteTrack.zip) | 用 `tools/train.py` 训练检测器，`tools/track.py` 跟踪。保留低分候选供二次关联。 | [ifzhang · d1bf019](https://github.com/ifzhang/ByteTrack/tree/d1bf0191adff59bc8fcfeaa0b33d3d1642552a99) |
-| BoT-SORT* | [BoT-SORT.zip](BoT-SORT.zip) | 按 README 准备 FastReID，训练入口 `fast_reid/tools/train_net.py`。运行 `tools/track.py` 时开启 `--with-reid`。 | [NirAharon · 2519854](https://github.com/NirAharon/BoT-SORT/tree/251985436d6712aaf682aaaf5f71edb4987224bd) |
+| BoT-SORT\* | [BoT-SORT.zip](BoT-SORT.zip) | 按 README 准备 FastReID，训练入口 `fast_reid/tools/train_net.py`。运行 `tools/track.py` 时开启 `--with-reid`。 | [NirAharon · 2519854](https://github.com/NirAharon/BoT-SORT/tree/251985436d6712aaf682aaaf5f71edb4987224bd) |
 | OC-SORT | [OC-SORT.zip](OC-SORT.zip) | 先读 `docs/INSTALL.md` 和 `docs/GET_STARTED.md`，用 `tools/run_ocsort.py` 执行在线跟踪。 | [noahcao · 8462e7e](https://github.com/noahcao/OC_SORT/tree/8462e7e729a93ccd3bd995c0a79a890336cb3a0b) |
-| BoostTrack++* | [BoostTrackPlusPlus.zip](BoostTrackPlusPlus.zip) | 解压后进入 `BoostTrack/`。按 README 的 BTPP 配置运行 `main.py`，保留 ReID，勿使用 `--no_reid` 或基础版的消融开关。 | [vukasin-stanojevic · fb5bfc3](https://github.com/vukasin-stanojevic/BoostTrack/tree/fb5bfc3a8f067476565e753b3a73df4d757c9d03) |
-| MOTIP | [MOTIP.zip](MOTIP.zip) | 读 `docs/INSTALL.md`、`docs/DATASET.md` 和 `docs/GET_STARTED.md`。先编译 `models/ops`，用 `train.py` 分两阶段训练，再用 `submit_and_evaluate.py` 推理。 | [MCG-NJU · ffc0e90](https://github.com/MCG-NJU/MOTIP/tree/ffc0e905ac196a603027eca8d18fb0dff48c8bcc) |
+| BoostTrack++\* | [BoostTrackPlusPlus.zip](BoostTrackPlusPlus.zip) | 解压后进入 `BoostTrack/`。按 README 的 BTPP 配置运行 `main.py`，保留 ReID，勿使用 `--no_reid` 或基础版的消融开关。 | [vukasin-stanojevic · fb5bfc3](https://github.com/vukasin-stanojevic/BoostTrack/tree/fb5bfc3a8f067476565e753b3a73df4d757c9d03) |
 
 <details>
 <summary><strong>展开源码与环境准备</strong></summary>
 
 ```bash
-for file in ByteTrack.zip BoT-SORT.zip OC-SORT.zip BoostTrackPlusPlus.zip MOTIP.zip
+for file in ByteTrack.zip BoT-SORT.zip OC-SORT.zip BoostTrackPlusPlus.zip
 do
   unzip -q -n "$file"
 done
@@ -144,12 +145,60 @@ done
 
 - **ByteTrack、BoT-SORT、OC-SORT** 分别进入项目目录，按各自说明安装匹配的 PyTorch、torchvision，再执行 `python -m pip install -r requirements.txt` 和 `python setup.py develop`。核对 `pycocotools`、`cython_bbox`、`lap`，BoT-SORT 还需安装相应的 FAISS。不同项目都提供 `yolox`，切换方法时检查导入的模块来自当前项目。
 - **BoostTrack++** 解压目录为 `BoostTrack/`。参考 `boost-track-env.yml`，其末行 `prefix` 指向上游作者机器，建环境时用去掉该行的配置副本。
-- **MOTIP** 作者建议 Python 3.12、PyTorch 2.4.0、torchvision 0.19.0。按 `docs/INSTALL.md` 安装编译工具和依赖，在有 CUDA 的环境中执行 `(cd models/ops && sh make.sh && python test.py)`。
 - 各模型从自己的工作副本启动，数据路径用绝对路径。训练和测试输出按方法、相机、划分分目录。避免用另一支相机的权重、特征缓存或断点续跑。
 
 </details>
 
-### 4.1 ByteTrack、BoT-SORT*、OC-SORT、BoostTrack++*
+### 4.1 每轮验证与早停
+
+每个方法的 RGB、IR 独立训练和选轮。每个阶段从第 1 轮重新计数，阶段之间不继承连续未提升次数。这是本项目在 UAV-MM3D 上的约定，沿用所选配置的轮数上限。
+
+| 训练项 | 每轮在本路验证集上比较 | 连续未提升即停 | 示例配置上限 |
+|---|---|---:|---:|
+| ByteTrack、BoT-SORT、OC-SORT 的 YOLOX 检测器 | 单类 AP50 | 5 轮 | 80 轮 |
+| BoostTrack++ 的 YOLOX 检测器 | 单类 AP50 | 5 轮 | 300 轮 |
+| BoT-SORT、BoostTrack++ 的 FastReID 外观模型 | 固定检测器及跟踪参数后的 HOTA | 5 轮 | 60 轮 |
+
+1. **先验再决定下一轮。** 每轮保存权重，按同一份划分完成该路 127 段、33,740 帧验证，包含空帧。第 1 轮建立最佳分数。未舍入的分数严格超过历史最高值时更新最佳权重并清零计数。持平或降低都加 1，平分保留早轮。
+2. **早停或到达上限。** 计数达到 5 或达到实际配置上限，任一满足就结束该阶段，加载验证最佳权重。例如第 4 轮最好，第 5～9 轮均未超过它，就在第 9 轮结束并选第 4 轮。如果第 9 轮刷新，计数清零，继续训练。不要把总轮数设成 5。
+3. **从检测转到跟踪。** ByteTrack 和 OC-SORT 直接用本路最佳检测器做关联。带星号的方法固定本路最佳检测器、候选阈值和关联参数，只更换外观权重，按第 5 节在验证集上逐轮计算 HOTA。可复用本路验证检测框，每轮重新提取外观特征并重置跟踪状态。
+4. **中断和恢复。** 保存每轮的完整精度分数、轮次、权重路径和验证范围，恢复时重放历史。验证失败、漏帧或分数异常时先补验，不能记零或重复计数。原来隔多轮才验证的任务如要沿用已有进度，须有可补验的逐轮权重并记录协议变更，不能将五次间隔验证写成连续五轮。
+
+**在外部入口接入。** 保留原作者源码。将 YOLOX 配置副本的 `eval_interval` 设为 1，按 AP50 单独保存最佳权重。BoostTrack++ 内置 YOLOX 默认按 AP50:95 保存最佳，直接取默认 `best` 可能选错。FastReID 若使用评测钩子，将 `TEST.EVAL_PERIOD` 和 `SOLVER.CHECKPOINT_PERIOD` 设为 1，并接入单路验证跟踪。只调验证频率不会自动停止训练。
+
+<details>
+<summary><strong>复制到外部训练入口的选轮函数（Python）</strong></summary>
+
+按方法、相机和阶段分开保存 `rows`。每轮核对序列名与时间戳后追加记录，包含 `epoch`、`split`、`sequences`、`frames`、`score` 和权重路径。实际轮次从 1 开始，分数用未舍入的百分制数值。
+
+```python
+import math
+
+def select_epoch(rows, cap):
+    """每次传入同一方法、相机和训练阶段从第 1 轮开始的全部验证记录。"""
+    if not rows or not isinstance(cap, int) or cap < 1:
+        raise ValueError("缺少验证记录或轮数上限无效")
+    best_epoch, best_score = 0, -math.inf
+    for epoch, row in enumerate(rows, 1):
+        score = float(row["score"])
+        if (row["epoch"] != epoch or row["split"] != "val"
+                or row["sequences"] != 127 or row["frames"] != 33740
+                or not math.isfinite(score) or not 0 <= score <= 100):
+            raise ValueError(f"第 {epoch} 轮验证记录异常，请核对并补验")
+        if score > best_score:
+            best_epoch, best_score = epoch, score
+        stale = epoch - best_epoch
+        stop = stale >= 5 or epoch >= cap
+        if stop and epoch < len(rows):
+            raise ValueError(f"第 {epoch} 轮已达到停止条件，请核对实验历史")
+    return best_epoch, stale, stop
+```
+
+在每轮完整验证结束后、下一轮开始前，调用 `best_epoch, stale, stop = select_epoch(rows, cap)`。传入本次实际配置的轮数上限 `cap`。保存最佳轮、连续未提升次数及停止原因，保留最佳权重和最近恢复断点。若 `stop` 为真，退出本阶段训练循环。多卡训练由主进程汇总分数并向所有进程同步停止决定。
+
+</details>
+
+### 4.2 检测、外观训练与逐帧关联
 
 这四项先检测再关联。要在 UAV-MM3D 上训练的是检测器和带星号方法的外观模型。卡尔曼滤波、匹配和轨迹管理本身没有额外训练轮次。
 
@@ -157,7 +206,7 @@ done
 
 - ByteTrack 和 OC-SORT 的 `yolox/data/datasets/mot.py` 读取 MOT 风格 COCO JSON。分别生成 `annotations/train.json`、`annotations/val.json`。每张图都写入 `images`，至少含 `id, file_name, width, height, video_id, frame_id`。每个目标含 `id, image_id, category_id, track_id, bbox, area, iscrowd`。单类 `category_id=1`，`bbox=[x,y,w,h]`，`area=w*h`，`iscrowd=0`。图像 ID 在该 JSON 内唯一，帧号在每段内从 1 开始。
 - 参考 `exps/example/mot/yolox_x_mix_det.py` 做独立配置副本。确认 `num_classes=1`、两处 `data_dir`、`name`、`train_ann`、`val_ann`。ByteTrack 示例写有 `val_ann="test.json"`，需在副本中明确指定验证集，检查实际读到 **127 段**。不可用测试集挑权重。
-- BoT-SORT* 与 BoostTrack++* 还需要每路的 ReID 模型。只从训练段裁剪目标，保留身份，参考 `fast_reid/configs/MOT17/sbs_S50.yml`。BoostTrack 的 `tracker/embedding.py` 只预设了部分数据集路径，应从外部接入本路训练的权重。若特征提取未生效，不能把该次结果标星。
+- BoT-SORT\* 与 BoostTrack++\* 还需要每路的 ReID 模型。只从训练段裁剪目标，保留身份，参考 `fast_reid/configs/MOT17/sbs_S50.yml`。BoostTrack 的 `tracker/embedding.py` 只预设了部分数据集路径，应从外部接入本路训练的权重。若特征提取未生效，不能把该次结果标星。
 
 <details>
 <summary><strong>数据能被读到吗？点开核对 JSON、ReID 裁剪图和两路缓存</strong></summary>
@@ -168,8 +217,8 @@ done
 |---|---|---|---|
 | ByteTrack | `ByteTrack/` | `tools/train.py` | `exps/example/mot/yolox_x_mix_det.py` |
 | OC-SORT | `OC-SORT/` | `tools/train.py` | `exps/example/mot/yolox_x_mix_det.py` |
-| BoT-SORT* | `BoT-SORT/` | `yolox/train.py` | `yolox/exps/example/mot/yolox_x_mix_det.py` |
-| BoostTrack++* | `BoostTrack/external/YOLOX/` | `tools/train.py` | `exps/default/yolox_x.py` |
+| BoT-SORT\* | `BoT-SORT/` | `yolox/train.py` | `yolox/exps/example/mot/yolox_x_mix_det.py` |
+| BoostTrack++\* | `BoostTrack/external/YOLOX/` | `tools/train.py` | `exps/default/yolox_x.py` |
 
 BoT-SORT 的示例会把 `train.json` 用于验证，须改为验证集。BoostTrack++ 的 YOLOX 默认使用 80 类和 COCO 的 `train2017`、`val2017` 目录，配置副本中设置单类并同步调整索引与路径。不要覆盖源码目录的文件。
 
@@ -203,7 +252,7 @@ $FASTREID_DATASETS/MOT17-ReID/bounding_box_train/0000001_MOT17-01-FRCNN_0000001_
 <details>
 <summary><strong>训练入口示例</strong>（先准备好自己的数据和配置副本）</summary>
 
-以下变量表示实际文件路径和训练资源。示例不包含数据转换。逐个运行，缺少配置时先停下检查。GPU 数量、总 batch 和权重路径在启动前确定。
+下列原版命令只展示启动参数。正式实验请从已接入第 4.1 节早停判断的外部入口启动。以下变量表示实际文件路径和训练资源。示例不包含数据转换。逐个运行，缺少配置时先停下检查。GPU 数量、总 batch 和权重路径在启动前确定。
 
 ```bash
 # 在上表所列目录执行，BoT-SORT 将 tools/train.py 换为 yolox/train.py
@@ -216,48 +265,7 @@ python3 tools/train.py -f "${EXP:?}" -d "${GPUS:?}" -b "${BATCH:?}" \
 python3 fast_reid/tools/train_net.py --config-file "${REID_CFG:?}" MODEL.DEVICE cuda:0
 ```
 
-前四项的原始跟踪脚本各有数据集假设。若直接复用跟踪类，使用上表的逐帧接口。不要给原脚本传不存在的 `--dataset uavmm3d` 参数。
-
-</details>
-
-### 4.2 MOTIP
-
-每路独立训练检测和身份关联两个阶段，不读外部检测框。用[作者的 COCO 初始化权重](https://github.com/MCG-NJU/MOTIP/releases/download/v0.1/r50_deformable_detr_coco.pth)，放到 `pretrains/r50_deformable_detr_coco.pth`。以下是本项目的复现实验设置。
-
-| 参数 | 检测预训练 | 跟踪训练 |
-|---|---|---|
-| 参考配置，均在 `configs/` | `pretrain_r50_deformable_detr_dancetrack.yaml` | `r50_deformable_detr_motip_dancetrack.yaml` |
-| 初始化 | COCO | 同相机验证 AP50 最高的检测权重 |
-| 有效 batch / 更新 | 16 张单帧 | 8 段，每段 30 帧，采样间隔最多 4，4 帧参与检测梯度 |
-| 上限与早停 | 最多 20 轮，AP50 连续 3 轮不升转跟踪 | 最多 10 轮，HOTA 连续 2 轮不升停止 |
-| 学习率 | AdamW，初始 1e-4，第 15 轮结束后乘 0.1 | AdamW，预热 1 轮，第 6、9 轮结束后各乘 0.1 |
-
-- 种子 42，FP32。每路每轮跑全量验证，按未舍入分数严格提高才换 best，平分留早轮。检测用单类 101 点 AP50，分数下限 0.001，每帧最多 100 框，不额外做 NMS。跟踪看该相机的 HOTA。两路不要求最佳轮次相同。
-- 可以按 `data/dancetrack.py` 的格式组织独立数据根目录。每路用 `<root>/DanceTrack/<split>/<sequence_id>/`，含 `seqinfo.ini`、`img1/00000001.jpg` 起的八位帧号和训练、验证用 `gt/gt.txt`。这里借用的是读取格式。为保留原 PNG 像素，可用指向原文件的软链接并测试解码，或从外部数据加载器按帧号映射读 PNG。不得混入 DanceTrack 样本。
-- 训练索引保留全部 233,809 帧。原版 `data/naive_sampler.py` 只采样标注有效的帧，检测阶段补齐尾批前应有 RGB 232,421 张、IR 232,342 张。跟踪片段也要求采样的每一帧有有效标注。验证和测试不经过这个筛选，空帧也要处理。
-- 配置副本需设置 `DATASET_SPLITS: [train]`、`SAVE_CHECKPOINT_PER_EPOCH: 1`。检测配置默认每 5 轮才保存。跟踪配置的 `DETR_PRETRAIN` 改为本路检测 best。检查父配置路径。使用外部验证时，在训练配置副本设置 `INFERENCE_DATASET: null`，导出轨迹时再显式指定数据集。原训练入口不会自动执行上表的早停规则。按实际轮次记录，原代码 `checkpoint_0.pth` 对应完成第 1 轮。
-- 参考 `docs/GET_STARTED.md` 使用 `accelerate launch`。原例为 8 进程，单进程每批为 2 张或 1 段。按实际资源配置进程数、每卡 batch 和累积步数，保持有效 batch 并记录实现差异。
-- 推理用 `submit_and_evaluate.py --inference-mode submit` 输出轨迹，再统一评分。短边 800、长边最多 1440。使用 `object-max`，检测、建轨、身份阈值依次为 0.3、0.6、0.2，容错 30 帧。每个视频重置 RuntimeTracker。
-
-<details>
-<summary><strong>MOTIP 启动模板</strong>（在 MOTIP/ 目录，按阶段分别执行）</summary>
-
-将 `CAM` 设成 `rgb` 或 `ir`，`ROOT_CAM` 为该相机下含 `DanceTrack/` 的父目录。配置副本 `CFG` 先指向检测配置，下一阶段切到跟踪配置。两阶段不能覆盖同一个输出目录。
-
-```bash
-# STAGE 分别填 det 或 mot，NPROC 为当前实际使用的进程数
-accelerate launch --num_processes="${NPROC:?}" train.py \
-  --data-root "${ROOT_CAM:?}" --exp-name "mm3d_${CAM:?}_${STAGE:?}" \
-  --config-path "${CFG:?}" --save-checkpoint-per-epoch 1
-
-# 用所选跟踪权重导出一套轨迹，先检查 val，冻结配置后再导出 test
-accelerate launch --num_processes="${NPROC:?}" submit_and_evaluate.py \
-  --data-root "${ROOT_CAM:?}" --inference-mode submit \
-  --config-path "${TRACK_CFG:?}" --inference-model "${TRACK_CKPT:?}" \
-  --outputs-dir "${OUT:?}" --inference-dataset DanceTrack --inference-split "${SPLIT:?}"
-```
-
-每次导出使用独立的 `OUT`。收集输出目录下的 `tracker/*.txt`，按第 5 节统一存放。若直接使用原入口，必须另行管理逐轮验证、早停和加载最佳权重。
+四个项目的原始跟踪脚本各有数据集假设。若直接复用跟踪类，使用上表的逐帧接口。不要给原脚本传不存在的 `--dataset uavmm3d` 参数。
 
 </details>
 
@@ -312,7 +320,7 @@ python3 "$TRACKEVAL/scripts/run_mot_challenge.py" \
 ```
 
 - **先自检**。新建独立临时评测目录，只写 `MM3D_0060`。将该段真值的前六列按原样转成预测格式，再补 `1,-1,-1,-1`。两路应分别得到 MOTA、HOTA、IDF1 均为 100，IDSW 为 0。自检文件不能作为实验结果。
-- **再正式评测**。读取各路 `COMBINED` 或 `pedestrian_summary.txt` 的 MOTA、HOTA、IDF1 和 IDSW。单类接口中的 `pedestrian` 是工具内部类别名，实际目标为无人机。关闭行人预处理，CLEAR 和 Identity 的 IoU 阈值为 0.50，HOTA 在 0.05 至 0.95 共 19 档上汇总。
+- **再正式评测**。读取各路 `pedestrian_detailed.csv` 的 `COMBINED` 行，将 `MOTA`、`HOTA___AUC` 和 `IDF1` 乘以 100，`IDSW` 保留原始整数。简表 `pedestrian_summary.txt` 已舍入，只用于核对。单类接口中的 `pedestrian` 是工具内部类别名，实际目标为无人机。关闭行人预处理，CLEAR 和 Identity 的 IoU 阈值为 0.50，HOTA 在 0.05 至 0.95 共 19 档上汇总。
 - 百分数保留两位小数。IDSW 即表中的 IDs，填实际换号次数。若需要两路均值，先取未舍入的两路百分数求平均。报告总换号数时两路相加。
 
 </details>
@@ -320,17 +328,16 @@ python3 "$TRACKEVAL/scripts/run_mot_challenge.py" \
 ### 交付检查表
 
 - [ ] 每个方法有 RGB 和 IR 各 253 个测试轨迹文件，每路覆盖 67,280 帧，序列名与 `split.json` 完全相符。核对 RGB 真值 188,892 框、IR 真值 187,767 框。
-- [ ] 提供配置副本、外部适配程序、执行命令、环境版本、随机种子、有效 batch、权重来源或校验值、验证日志和入选轮次。注明检测器是否共享、ReID 是否启用。
+- [ ] 提供配置副本、外部适配程序、执行命令、环境版本、随机种子、有效 batch、权重来源或校验值、逐轮验证日志、早停参数、实际停止原因、训练轮数和入选轮次。注明检测器是否共享、ReID 是否启用。
 - [ ] 提供逐视频明细、两路 TrackEval 汇总、下表结果。无完整结果的项目留空，附缺项原因。不要用验证结果或样例结果补位。
 
 | 方法 | RGB MOTA↑ | RGB HOTA↑ | RGB IDF1↑ | RGB IDs↓ | IR MOTA↑ | IR HOTA↑ | IR IDF1↑ | IR IDs↓ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | ByteTrack | — | — | — | — | — | — | — | — |
-| BoT-SORT* | — | — | — | — | — | — | — | — |
+| BoT-SORT\* | — | — | — | — | — | — | — | — |
 | OC-SORT | — | — | — | — | — | — | — | — |
-| BoostTrack++* | — | — | — | — | — | — | — | — |
-| MOTIP | — | — | — | — | — | — | — | — |
+| BoostTrack++\* | — | — | — | — | — | — | — | — |
 
 ## 来源和范围
 
-五份源码均来自表中固定版本，保留原始文件内容、许可证及引用说明。为缩小下载体积，省去部分演示视频、动图、编译产物、缓存以及 BoostTrack 随附的其他基准真值。完整附件请从对应作者仓库获取。数据和训练权重请从原发布方下载，使用时遵循各自协议。
+四份源码均来自表中固定版本，保留原始文件内容、许可证及引用说明。为缩小下载体积，省去部分演示视频、动图、编译产物、缓存以及 BoostTrack 随附的其他基准真值。完整附件请从对应作者仓库获取。数据和训练权重请从原发布方下载，使用时遵循各自协议。
