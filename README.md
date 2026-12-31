@@ -11,14 +11,14 @@
 3. 解压分配给你的模型，按第 4 节准备环境。接好第 4.1 节的逐轮验证与早停，并按第 5 节做一次格式和评分自检。
 4. 全量训练并评测，按第 5 节交回结果。原项目的 MOT17、MOT20、DanceTrack 示例不能直接用于这张表。
 
-**选权重与早停**　RGB、IR 各自训练和选轮。ByteTrack、BoT-SORT 和 OC-SORT 的检测器按 **AP50** 选，BoostTrack++ 的检测器按 **AP50:95** 选。两个带星号方法的 ReID 按 **本路验证集 HOTA** 选。检测和 ReID 每个阶段都**至少训练 10 轮**，每轮完整验证。从第 1 轮记录最佳成绩，满 10 轮且连续 **5 轮**未提升才早停。达到该阶段上限也停止。学习率日程沿用原版，ReID 保留 30 轮衰减延迟。启动前请按第 4.1 节接入验证与早停。
+**选权重与早停**　RGB、IR 独立训练和选轮。**检测器至少 10 轮，ReID 至少 51 轮**。各阶段从第 1 轮开始完整验证，达到本阶段最低轮数且连续 **5 轮**未提升才早停，达到上限也停止。ByteTrack、BoT-SORT 和 OC-SORT 检测器看 **AP50**，BoostTrack++ 检测器看 **AP50:95**。两个带星号方法的 ReID 看 **本路验证集 HOTA**。请按第 4.1 节接入验证与早停。
 
 > **仓库范围**　四个 ZIP 均为作者源码。这里提供数据划分、格式、运行入口和核对标准。UAV-MM3D 转换程序、专用配置、权重及一键训练脚本不在包内。请在仓库外的工作目录编写转换与调用程序，保留作者代码原样。
 
 <details>
 <summary><strong>交给 AI 助手时，复制这段话</strong></summary>
 
-> 请读完 README.md 和 split.json，先核对可用的 GPU、依赖、数据根目录、输出位置及分配给你的方法。原始数据和作者源码保持只读，在独立目录生成数据索引、适配脚本、配置与结果。不要重新划分。按第 3 节核验 MM3D_0060 的两路标注，按第 4.1 节先接好逐轮验证和早停，再按第 4.2 节分别训练和跟踪。RGB、IR 各自选轮，不相加。检测阶段，ByteTrack、BoT-SORT、OC-SORT 使用 AP50，BoostTrack++ 使用 AP50:95。外观阶段仅限 BoT-SORT 和 BoostTrack++，固定本路最佳检测器和跟踪参数，按本路验证集 HOTA 选 ReID 权重。保留原学习率日程，两个 ReID 均使用 `SOLVER.DELAY_EPOCHS = 30`、`SOLVER.WARMUP_ITERS = 2000`、`SOLVER.MAX_EPOCH = 60`。检测和 ReID 分阶段计数，每个阶段至少训练 10 轮。从第 1 轮起逐轮完整验证，平分时保留较早轮。完成至少 10 轮且连续 5 轮未提升，或达到本阶段上限时，停止并加载验证最优权重。测试集只做最终评测。按第 5 节检查完整性，交回配置、权重来源、逐段轨迹和汇总表。缺少权限或训练设置不明确时，先列出缺项，不要换成示例数据、行人权重或其他模型的检测结果。
+> 请读完 README.md 和 split.json，先核对可用的 GPU、依赖、数据根目录、输出位置及分配给你的方法。原始数据和作者源码保持只读，在独立目录生成数据索引、适配脚本、配置与结果。不要重新划分。按第 3 节核验 MM3D_0060 的两路标注，按第 4.1 节先接好逐轮验证和早停，再按第 4.2 节分别训练和跟踪。RGB、IR 各自选轮，不相加。检测阶段，ByteTrack、BoT-SORT、OC-SORT 使用 AP50，BoostTrack++ 使用 AP50:95。外观阶段仅限 BoT-SORT 和 BoostTrack++，固定本路最佳检测器和跟踪参数，按本路验证集 HOTA 选 ReID 权重。保留原学习率日程，两个 ReID 均使用 `SOLVER.DELAY_EPOCHS = 30`、`SOLVER.WARMUP_ITERS = 2000`、`SOLVER.MAX_EPOCH = 60`。检测器至少训练 10 轮，ReID 至少训练 51 轮，最多 60 轮。各阶段分别从第 1 轮起逐轮完整验证，平分时保留较早轮。达到各自最低轮数且连续 5 轮未提升时早停。达到上限时也停止。加载该阶段全程验证最佳权重。测试集只做最终评测。按第 5 节检查完整性，交回配置、权重来源、逐段轨迹和汇总表。缺少权限或训练设置不明确时，先列出缺项，不要换成示例数据、行人权重或其他模型的检测结果。
 
 </details>
 
@@ -151,29 +151,32 @@ done
 
 ### 4.1 每轮验证与早停
 
-**每个方法、每个相机、每个训练阶段单独选权重。** RGB 与 IR 可以选中不同轮次。检测器沿用各项目配套 YOLOX 的选优指标。本项目在 UAV-MM3D 上按单路 HOTA 选 ReID 权重。检测器和 ReID 均逐轮验证，各自至少训练 10 轮。连续 5 轮未提升且已满足最低轮数时才早停。
+**每个方法、每个相机、每个训练阶段单独选权重。** 两路可以选中不同轮次。检测器沿用各项目配套 YOLOX 的选优指标。两种 ReID 均固定本路检测器，按完整验证集的跟踪 HOTA 选轮。下表中的早停条件是本项目为 UAV-MM3D 设定的实验规则。
 
 | 训练项 | 本路验证集选优指标 | 最少训练 | 连续未提升 | 示例配置上限 |
 |---|---|---:|---:|---:|
 | [ByteTrack](https://github.com/ifzhang/ByteTrack/blob/d1bf0191adff59bc8fcfeaa0b33d3d1642552a99/yolox/core/trainer.py#L312)、[BoT-SORT](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/yolox/core/trainer.py#L310)、[OC-SORT](https://github.com/noahcao/OC_SORT/blob/8462e7e729a93ccd3bd995c0a79a890336cb3a0b/yolox/core/trainer.py#L310) 的 YOLOX 检测器 | **AP50**（`ap50`） | 10 轮 | 5 轮 | 80 轮 |
 | [BoostTrack++](https://github.com/vukasin-stanojevic/BoostTrack/blob/fb5bfc3a8f067476565e753b3a73df4d757c9d03/external/YOLOX/yolox/core/trainer.py#L332) 的 YOLOX 检测器 | **AP50:95**（`ap50_95`） | 10 轮 | 5 轮 | 300 轮 |
-| BoT-SORT、BoostTrack++ 的 FastReID 外观模型 | **HOTA**（固定本路最佳检测器及跟踪参数） | 10 轮 | 5 轮 | 60 轮 |
+| BoT-SORT、BoostTrack++ 的 FastReID 外观模型 | **HOTA**（固定本路最佳检测器及跟踪参数） | **51 轮** | 5 轮 | 60 轮 |
 
 1. **每轮验证。** 每轮保存权重，验证本路全部 127 段、33,740 帧，包含空帧。第 1 轮建立最佳分数。选优和早停使用表中同一指标，按未舍入的分数比较。只有严格提高才更新最佳权重并清零计数。持平或降低都加 1，平分保留早轮。
-2. **最早在第 10 轮结束后停。** 第 1～9 轮照常保存最佳权重和累计未提升次数。每轮先比较本轮成绩，再判断是否停止。已完成至少 10 轮且连续至少 5 轮未提高时早停，达到配置上限也停止。结束后加载该阶段所有轮次中验证最好的权重，前 9 轮同样可以入选。
+2. **先比较当轮成绩，再判断是否停止。** 检测器最早在第 10 轮结束后停，ReID 最早在第 51 轮结束后停。满足本阶段最低轮数且连续至少 5 轮未提升时早停，达到上限也停止。最低轮数只限制何时停训。各阶段从第 1 轮开始记录最佳成绩，所有已验证的轮次均可入选。
 3. **从检测转到跟踪。** ByteTrack 和 OC-SORT 直接用本路最佳检测器做关联，无须再选跟踪权重。BoT-SORT 和 BoostTrack++ 的 ReID 阶段从第 1 轮重新计数。固定本路最佳检测器、候选阈值和关联参数，只更换外观权重。可复用本路验证检测框，每轮重新提取外观特征，每段重置跟踪状态。按第 5 节读取本路验证集 `COMBINED` 行的 HOTA，不能直接平均各视频的 HOTA。
 4. **中断和恢复。** 记录指标名、完整精度分数、轮次、权重路径和验证范围。恢复时按同一指标重放历史。验证失败、漏帧或分数异常时先补验，不能记零或重复计数。如果原来隔几轮才验证，需先补齐逐轮验证记录。若已有 BoostTrack++ 检测日志只记了 AP50，先用各轮权重补算 AP50:95，再重算最佳轮次与未提升次数，不能混用两种分数。
 
 **选轮示例**
 
-- 第 4 轮最好，第 5～10 轮都没有超过它。第 9 轮虽已连续 5 轮未提升，仍要完成第 10 轮，随后停训并选第 4 轮。
-- 第 8 轮最好，之后一直未提升。第 10 轮只累计了 2 轮，到第 13 轮结束才停。
-- 第 10 轮刷新最佳成绩，计数清零。若第 11～15 轮都未提升，则在第 15 轮结束时停。
+- 检测器在第 4 轮取得最佳成绩，此后一直未提升。第 10 轮结束后停训，选第 4 轮。
+- ReID 在第 20 轮取得最佳成绩，此后一直未提升。仍要跑完第 51 轮，最终用第 20 轮。
+- ReID 在第 51 轮刷新最佳成绩，计数归零。第 52～56 轮均未提升时在第 56 轮结束后停训。
+- 若另一条 ReID 训练曲线持续提升到第 58 轮，随后两轮持平，则在第 60 轮达到上限时停止，选第 58 轮。
 
 **原版学习率日程**
 
 - 四个 YOLOX 检测器均采用 `yoloxwarmcos`，先预热再按余弦衰减，末段保持最低学习率。第 4.2 节列出的 [ByteTrack](https://github.com/ifzhang/ByteTrack/blob/d1bf0191adff59bc8fcfeaa0b33d3d1642552a99/yolox/exp/yolox_base.py#L46)、[BoT-SORT](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/yolox/exp/yolox_base.py#L46)、[OC-SORT](https://github.com/noahcao/OC_SORT/blob/8462e7e729a93ccd3bd995c0a79a890336cb3a0b/yolox/exp/yolox_base.py#L46) 示例配置预热 1 轮，[BoostTrack++](https://github.com/vukasin-stanojevic/BoostTrack/blob/fb5bfc3a8f067476565e753b3a73df4d757c9d03/external/YOLOX/yolox/exp/yolox_base.py#L79) 预热 5 轮。保留各自的原始日程和上限，不把 `max_epoch` 设为 10。
-- [BoT-SORT 的 FastReID](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/fast_reid/configs/Base-SBS.yml#L43-L55) 和 [BoostTrack++ 的 FastReID](https://github.com/vukasin-stanojevic/BoostTrack/blob/fb5bfc3a8f067476565e753b3a73df4d757c9d03/external/fast_reid/configs/Base-SBS.yml#L43-L55) 均使用 `CosineAnnealingLR`。**保留原版 30 轮衰减延迟**（`SOLVER.DELAY_EPOCHS = 30`）、2,000 步预热（`SOLVER.WARMUP_ITERS = 2000`）和 60 轮上限（`SOLVER.MAX_EPOCH = 60`）。早停与衰减独立判断。若第 10 轮已经满足早停条件，就在该轮结束后停训，无需等到余弦衰减开始。
+- [BoT-SORT 的 FastReID](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/fast_reid/configs/Base-SBS.yml#L43-L55) 和 [BoostTrack++ 的 FastReID](https://github.com/vukasin-stanojevic/BoostTrack/blob/fb5bfc3a8f067476565e753b3a73df4d757c9d03/external/fast_reid/configs/Base-SBS.yml#L43-L55) 均使用 `CosineAnnealingLR`。**保留原版 30 轮衰减延迟**（`SOLVER.DELAY_EPOCHS = 30`）、2,000 步预热（`SOLVER.WARMUP_ITERS = 2000`）和 60 轮上限（`SOLVER.MAX_EPOCH = 60`）。
+
+**为什么 ReID 最少训练 51 轮？** 按[学习率调度器](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/fast_reid/fastreid/solver/build.py#L312-L346)和[轮末更新逻辑](https://github.com/NirAharon/BoT-SORT/blob/251985436d6712aaf682aaaf5f71edb4987224bd/fast_reid/fastreid/engine/hooks.py#L263-L267)，在预热已于前 30 轮内完成的情况下，第 31 轮结束后第一次调整余弦学习率。第 36 轮的基础学习率仍约为峰值的 93.3%。进入衰减阶段后，第 47 轮首次低于峰值的一半。本项目让模型在该范围内完整训练 5 轮（第 47～51 轮），再判断能否早停。该下限依据学习率日程设定，实际最佳轮次由验证集决定。训练时请记录实际学习率，保持原配置的 60 轮总日程。
 
 **接入检测验证。** 将 YOLOX 配置副本的 `eval_interval` 设为 1。评估器返回的前两个值依次是 `ap50_95`、`ap50`。AP50:95 是 IoU 从 0.50 到 0.95、步长 0.05 的十档 AP 均值。例如，BoostTrack++ 某轮的 AP50 刷新纪录但 AP50:95 持平，该轮计为未提升，保留此前最佳权重。
 
@@ -206,10 +209,14 @@ def validation_score(method, stage, *, ap50=None, ap50_95=None, hota=None):
 def select_epoch(rows, cap):
     """每次传入同一方法、相机和训练阶段从第 1 轮开始的全部验证记录。"""
     if not rows or not isinstance(cap, int) or cap < 10:
-        raise ValueError("需要逐轮验证记录，且轮数上限不能低于 10")
+        raise ValueError("需要逐轮验证记录及有效的轮数上限")
     metric = rows[0]["metric"]
     if metric not in ("AP50", "AP50:95", "HOTA"):
         raise ValueError("未知的选优指标")
+    # 本实验只有 ReID 按验证 HOTA 选轮。两个检测指标共用 10 轮下限。
+    min_epochs = 51 if metric == "HOTA" else 10
+    if metric == "HOTA" and cap != 60:
+        raise ValueError("ReID 的原始训练上限须保留为 60 轮")
     best_epoch, best_score = 0, -math.inf
     for epoch, row in enumerate(rows, 1):
         score = float(row["score"])
@@ -220,13 +227,13 @@ def select_epoch(rows, cap):
         if score > best_score:
             best_epoch, best_score = epoch, score
         stale = epoch - best_epoch
-        stop = (epoch >= 10 and stale >= 5) or epoch >= cap
+        stop = (epoch >= min_epochs and stale >= 5) or epoch >= cap
         if stop and epoch < len(rows):
             raise ValueError(f"第 {epoch} 轮已达到停止条件，请核对实验历史")
     return best_epoch, stale, stop
 ```
 
-对检测器调用 `metric, score = validation_score(method, "det", ap50=ap50, ap50_95=ap50_95)`，对外观模型调用 `metric, score = validation_score(method, "reid", hota=hota)`。将返回值写入当轮记录并追加到 `rows`，再调用 `best_epoch, stale, stop = select_epoch(rows, cap)`。`cap` 取该阶段配置的总轮数上限，例如 80、300 或 60。恢复训练时传入从第 1 轮起的完整记录，进入 ReID 阶段时新建空记录。保存最佳轮、连续未提升次数及停止原因，保留最佳权重和最近恢复断点。若 `stop` 为真，退出本阶段训练循环。多卡训练由主进程汇总分数并向所有进程同步停止决定。
+对检测器调用 `metric, score = validation_score(method, "det", ap50=ap50, ap50_95=ap50_95)`，对外观模型调用 `metric, score = validation_score(method, "reid", hota=hota)`。将返回值写入当轮记录并追加到 `rows`，再调用 `best_epoch, stale, stop = select_epoch(rows, cap)`。`cap` 传入配置上限。前三个检测器用 80，BoostTrack++ 检测器用 300，两个 ReID 均用 60。函数根据指标自动选择 10 轮或 51 轮的下限。恢复训练时传入从第 1 轮起的完整记录，进入 ReID 阶段时新建空记录。保存最佳轮、连续未提升次数及停止原因，保留最佳权重和最近恢复断点。若 `stop` 为真，退出本阶段训练循环。多卡训练由主进程汇总分数并向所有进程同步停止决定。
 
 </details>
 
@@ -360,7 +367,7 @@ python3 "$TRACKEVAL/scripts/run_mot_challenge.py" \
 ### 交付检查表
 
 - [ ] 每个方法有 RGB 和 IR 各 253 个测试轨迹文件，每路覆盖 67,280 帧，序列名与 `split.json` 完全相符。核对 RGB 真值 188,892 框、IR 真值 187,767 框。
-- [ ] 提供配置副本、外部适配程序、执行命令、环境版本、随机种子、有效 batch、实际学习率日程和预热设置、权重来源或校验值、每路各阶段的选优指标和逐轮验证日志、早停参数、实际停止原因、训练轮数和入选轮次。注明检测器是否共享、ReID 是否启用。
+- [ ] 提供配置副本、外部适配程序、执行命令、环境版本、随机种子、有效 batch、实际学习率日程和预热设置、权重来源或校验值、每路各阶段的选优指标和逐轮验证日志、各阶段最低轮数、连续未提升次数、实际停止原因、训练轮数和入选轮次。注明检测器是否共享、ReID 是否启用。
 - [ ] 提供逐视频明细、两路 TrackEval 汇总、下表结果。无完整结果的项目留空，附缺项原因。不要用验证结果或样例结果补位。
 
 | 方法 | RGB MOTA↑ | RGB HOTA↑ | RGB IDF1↑ | RGB IDs↓ | IR MOTA↑ | IR HOTA↑ | IR IDF1↑ | IR IDs↓ |
